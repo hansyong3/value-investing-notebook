@@ -192,6 +192,8 @@ export default function NotePanel({ symbol, notes, activeDate, onNotesSaved, onN
   const [allTags, setAllTags] = useState<Tag[]>([]);
   const [noteTags, setNoteTags] = useState<Record<number, number[]>>({});
   const [tagPopover, setTagPopover] = useState<number | null>(null);
+  // Fixed-position box for the tag popover, so the note list's overflow can't clip it
+  const [tagPopoverPos, setTagPopoverPos] = useState<React.CSSProperties>({});
   const [copyPopover, setCopyPopover] = useState<number | null>(null);
   const [sendingQuote, setSendingQuote] = useState<number | null>(null);
   const [quoteSuccess, setQuoteSuccess] = useState(false);
@@ -231,6 +233,18 @@ export default function NotePanel({ symbol, notes, activeDate, onNotesSaved, onN
     if (tagPopover !== null || copyPopover !== null) document.addEventListener("mousedown", handleClick);
     return () => document.removeEventListener("mousedown", handleClick);
   }, [tagPopover, copyPopover]);
+
+  // The tag popover is position:fixed, so close it when the page behind it scrolls or resizes
+  useEffect(() => {
+    if (tagPopover === null) return;
+    function close(e: Event) {
+      if (e.target instanceof Node && popoverRef.current?.contains(e.target)) return;
+      setTagPopover(null);
+    }
+    window.addEventListener("scroll", close, true);
+    window.addEventListener("resize", close);
+    return () => { window.removeEventListener("scroll", close, true); window.removeEventListener("resize", close); };
+  }, [tagPopover]);
 
   async function sendToQuotes(note: Note) {
     setSendingQuote(note.id);
@@ -787,7 +801,18 @@ export default function NotePanel({ symbol, notes, activeDate, onNotesSaved, onN
                     {/* Tag button */}
                     <div className="relative">
                       <button
-                        onClick={() => setTagPopover(tagPopover === note.id ? null : note.id)}
+                        onClick={e => {
+                          if (tagPopover === note.id) { setTagPopover(null); return; }
+                          const r = e.currentTarget.getBoundingClientRect();
+                          const below = window.innerHeight - r.bottom - 12;
+                          const above = r.top - 12;
+                          const right = Math.max(8, window.innerWidth - r.right);
+                          // open downward unless there's clearly more room above
+                          setTagPopoverPos(below >= 320 || below >= above
+                            ? { top: r.bottom + 4, right, maxHeight: below }
+                            : { bottom: window.innerHeight - r.top + 4, right, maxHeight: above });
+                          setTagPopover(note.id);
+                        }}
                         className="text-gray-400 hover:text-blue-500 border border-gray-200 hover:border-blue-300 px-1.5 py-0.5 rounded transition-colors"
                         title="添加标签">
                         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -798,8 +823,8 @@ export default function NotePanel({ symbol, notes, activeDate, onNotesSaved, onN
 
                       {/* Tag popover */}
                       {tagPopover === note.id && (
-                        <div ref={popoverRef}
-                          className="absolute right-0 top-8 z-50 bg-white border border-gray-200 rounded-xl shadow-lg p-3 w-56">
+                        <div ref={popoverRef} style={tagPopoverPos}
+                          className="fixed z-50 bg-white border border-gray-200 rounded-xl shadow-lg p-3 w-56 overflow-y-auto overscroll-contain">
                           <div className="text-xs font-medium text-gray-500 mb-2">添加标签</div>
 
                           {/* Existing tags */}
